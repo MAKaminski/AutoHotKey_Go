@@ -1,6 +1,6 @@
 module github.com/makaminski/autohotkey_go
 
-go 1.25
+go 1.26.1
 
 require (
 	github.com/atotto/clipboard v0.1.4
