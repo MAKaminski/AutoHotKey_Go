@@ -1,0 +1,13 @@
+{
+  "lookup_exe": "\\\\fifsfiles\\AutoHotKey\\AutoHotKeyShawLookup\\AutoHotKeyShawLookup.exe",
+  "dialed_log_path": "\\\\fifsfiles\\AutoHotKey\\DialedNumbers",
+"audit_log_path": "audit_trail.json",
+  "error_logging": {
+    "folder": "logs",
+    "retention_days": 30
+  },
+"app_titles": {
+    "shaw_gui": "Shaw Systems Associates",
+    "loan_manager": "Loan Manager - Google Chrome"
+  }
+}
