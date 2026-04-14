@@ -1,6 +1,6 @@
-module backend-toolbar
+module github.com/makaminski/autohotkey_go
 
-go 1.26.1
+go 1.22
 
 require (
 	github.com/atotto/clipboard v0.1.4
