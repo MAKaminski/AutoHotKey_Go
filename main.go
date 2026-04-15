@@ -24,7 +24,7 @@ import (
 
 // OfficeLocation maps an agent office name to an hour offset from the server's
 // local clock. Use positive values for timezones ahead of the server, negative
-// for timezones behind. For example, if the server is in Eastern time and you
+// for timezones behind. For example, if the server runs Eastern time and you
 // have a Central office, set hour_offset to -1.
 type OfficeLocation struct {
 	Name       string `json:"name"`
@@ -39,73 +39,36 @@ type TZCallWindow struct {
 	End   int `json:"end"`
 }
 
-// SystemConfig describes a CRM system the toolbar can scrape account numbers from.
-// ScrapeMode must be "web" (browser-based CRM) or "gui" (native desktop app).
+// SystemConfig describes a CRM system the toolbar can scrape account numbers
+// from. ScrapeMode must be "web" (browser-based CRM) or "gui" (native app).
 type SystemConfig struct {
 	Name        string `json:"name"`
 	ScrapeMode  string `json:"scrape_mode"`  // "web" or "gui"
-	WindowTitle string `json:"window_title"` // exact window title to AppActivate
+	WindowTitle string `json:"window_title"` // exact title to AppActivate
 }
 
 // Config is the full application configuration loaded from config.json.
 type Config struct {
-	// LookupExe is the path to an executable that accepts <account> <field_key>
-	// as arguments and writes the field value to stdout. Required.
-	LookupExe string `json:"lookup_exe"`
-
-	// RecentCalledCheckExe is an optional path to an executable that checks
-	// the phone system for recent calls. It receives the phone number as an
-	// argument and writes the number of hours since the last call to the
-	// clipboard (or "N" / empty if no recent call). Leave blank to disable.
+	LookupExe            string `json:"lookup_exe"`
 	RecentCalledCheckExe string `json:"recent_called_check_exe"`
-
-	// DialedLogPath is a shared directory where one .txt file per phone number
-	// is written to track that the number was dialed. Required.
-	DialedLogPath string `json:"dialed_log_path"`
-
-	// BlockLogPath is a shared directory where account .txt files are written
-	// to remove accounts from the day's dialer run. Required for REMOVE_DIALER.
-	BlockLogPath string `json:"block_log_path"`
-
-	ErrorLogging struct {
+	DialedLogPath        string `json:"dialed_log_path"`
+	BlockLogPath         string `json:"block_log_path"`
+	ErrorLogging         struct {
 		Folder        string `json:"folder"`
 		RetentionDays int    `json:"retention_days"`
 	} `json:"error_logging"`
-
-	// Locations is the list of agent office locations and their clock offsets.
-	Locations       []OfficeLocation `json:"locations"`
-	DefaultLocation string           `json:"default_location"`
-
-	// Systems is the list of CRM systems the toolbar can scrape from.
-	Systems       []SystemConfig `json:"systems"`
-	DefaultSystem string         `json:"default_system"`
-
-	// CallCode is the dial-plan prefix sent to the phone platform before the number.
-	CallCode string `json:"call_code"`
-
-	// DialerAppTitle is the exact window title of the phone platform application.
-	DialerAppTitle string `json:"dialer_app_title"`
-
-	// AccountPrefix, if non-empty, restricts valid account numbers to those
-	// starting with this string. Leave empty to accept any clipboard value.
-	AccountPrefix string `json:"account_prefix"`
-
-	// ImageURL is an URL template for viewing customer images. %s is replaced
-	// with the account number. Example: "http://yourserver/images?id=%s"
-	ImageURL string `json:"image_url"`
-
-	// RepoHoldEmail is the email address for repo hold requests.
-	RepoHoldEmail string `json:"repo_hold_email"`
-
-	// TimezoneField is the CRM field key that holds the customer's timezone code.
-	TimezoneField string `json:"timezone_field"`
-
-	// TZCallWindows maps CRM timezone codes to their legal calling windows.
-	TZCallWindows map[string]TZCallWindow `json:"timezone_call_windows"`
-
-	// Fields maps logical button names (e.g. "primary_cell") to the actual
-	// CRM lookup field keys used by LookupExe.
-	Fields map[string]string `json:"fields"`
+	Locations       []OfficeLocation        `json:"locations"`
+	DefaultLocation string                  `json:"default_location"`
+	Systems         []SystemConfig          `json:"systems"`
+	DefaultSystem   string                  `json:"default_system"`
+	CallCode        string                  `json:"call_code"`
+	DialerAppTitle  string                  `json:"dialer_app_title"`
+	AccountPrefix   string                  `json:"account_prefix"`
+	ImageURL        string                  `json:"image_url"`
+	RepoHoldEmail   string                  `json:"repo_hold_email"`
+	TimezoneField   string                  `json:"timezone_field"`
+	TZCallWindows   map[string]TZCallWindow `json:"timezone_call_windows"`
+	Fields          map[string]string       `json:"fields"`
 }
 
 // --- GLOBALS ---
@@ -136,8 +99,16 @@ func setAlwaysOnTop(form walk.Form, onTop bool) {
 	}
 }
 
-// sanitizePhone strips all non-digit characters from s. Use this on any
-// phone number before passing it to a PowerShell script to prevent injection.
+// fatalDialog shows a native Win32 message box without requiring walk
+// initialization. Safe to call before the main window is created.
+func fatalDialog(title, msg string) {
+	t, _ := syscall.UTF16PtrFromString(title)
+	m, _ := syscall.UTF16PtrFromString(msg)
+	win.MessageBox(0, m, t, 0x10) // 0x10 = MB_ICONERROR | MB_OK
+}
+
+// sanitizePhone strips all non-digit characters. Use this on any phone number
+// before passing it to a PowerShell script to prevent command injection.
 func sanitizePhone(s string) string {
 	return reNonDigit.ReplaceAllString(s, "")
 }
@@ -201,8 +172,7 @@ func isSafeToCall(tzCode string) (bool, string) {
 			break
 		}
 	}
-	// Normalize to 0–23
-	hour = ((hour % 24) + 24) % 24
+	hour = ((hour % 24) + 24) % 24 // normalize to 0–23
 
 	window, ok := conf.TZCallWindows[tzCode]
 	if !ok {
@@ -224,8 +194,8 @@ func isSafeToCall(tzCode string) (bool, string) {
 }
 
 func checkFrequencyLimits(phone string) (bool, string) {
-	// In-process mutex prevents two rapid clicks from both passing before
-	// either writes the log file. Cross-process safety relies on the
+	// In-process mutex prevents two rapid clicks from both passing the check
+	// before either writes the log file. Cross-process safety relies on the
 	// per-number file scheme on the shared drive.
 	dialedLogMu.Lock()
 	defer dialedLogMu.Unlock()
@@ -234,11 +204,12 @@ func checkFrequencyLimits(phone string) (bool, string) {
 	info, err := os.Stat(logPath)
 	if err == nil && time.Since(info.ModTime()) < time.Hour {
 		calledBy, _ := os.ReadFile(logPath)
-		return false, fmt.Sprintf("Stop: A coworker [%s] already called this number recently.", strings.TrimSpace(string(calledBy)))
+		return false, fmt.Sprintf("Stop: A coworker [%s] already called this number recently.",
+			strings.TrimSpace(string(calledBy)))
 	}
 
-	// Optional: check phone system via a configurable external EXE that
-	// communicates its result through the clipboard.
+	// Optional: check phone system via an external EXE that communicates its
+	// result through the clipboard.
 	if conf.RecentCalledCheckExe != "" {
 		if err := clipboard.WriteAll(""); err == nil {
 			cmd := exec.Command(conf.RecentCalledCheckExe, phone)
@@ -261,8 +232,6 @@ func checkFrequencyLimits(phone string) (bool, string) {
 		logUI("Warning: could not create dialed log directory: " + err.Error())
 		return true, ""
 	}
-	// 0644: owner rw, group/other read-only — prevents coworkers from
-	// silently manipulating the frequency log.
 	if err := os.WriteFile(logPath, []byte(adUser), 0644); err != nil {
 		logUI("Warning: could not write dialed log: " + err.Error())
 	}
@@ -313,7 +282,8 @@ func processAction(actionType string, fieldKey string) {
 		}
 		logUI("Looking up email address...")
 		email := callLookup(acct, emailField)
-		if err := exec.Command("rundll32", "url.dll,FileProtocolHandler", "mailto:"+email).Start(); err != nil {
+		if err := exec.Command("rundll32", "url.dll,FileProtocolHandler",
+			"mailto:"+email).Start(); err != nil {
 			logUI("Warning: could not open email client: " + err.Error())
 		}
 
@@ -325,7 +295,8 @@ func processAction(actionType string, fieldKey string) {
 		logUI("Drafting Repo Hold request...")
 		mailto := fmt.Sprintf("mailto:%s?cc=%s&subject=Hold repo for %s",
 			conf.RepoHoldEmail, adUser, acct)
-		if err := exec.Command("rundll32", "url.dll,FileProtocolHandler", mailto).Start(); err != nil {
+		if err := exec.Command("rundll32", "url.dll,FileProtocolHandler",
+			mailto).Start(); err != nil {
 			logUI("Warning: could not open email client: " + err.Error())
 		}
 
@@ -338,7 +309,8 @@ func processAction(actionType string, fieldKey string) {
 			logUI("Error: could not create block log directory: " + err.Error())
 			return
 		}
-		if err := os.WriteFile(filepath.Join(conf.BlockLogPath, acct+".txt"), []byte("1"), 0644); err != nil {
+		if err := os.WriteFile(filepath.Join(conf.BlockLogPath, acct+".txt"),
+			[]byte("1"), 0644); err != nil {
 			logUI("Error: could not write block log: " + err.Error())
 			return
 		}
@@ -387,12 +359,11 @@ func handleDial(acct string, fieldKey string) {
 	if dialerTitle == "" {
 		dialerTitle = "Dialer"
 	}
-	// Escape single quotes in the window title for the PowerShell string.
-	dialerTitle = strings.ReplaceAll(dialerTitle, "'", "''")
+	dialerTitle = strings.ReplaceAll(dialerTitle, "'", "''") // escape single quotes
 	callCode := sanitizePhone(conf.CallCode)
 
 	logUI("Safe to call. Dialing now...")
-	// phone is already digits-only from sanitizePhone; safe to interpolate.
+	// phone is digits-only from sanitizePhone; safe to interpolate.
 	script := fmt.Sprintf(
 		`$ws = New-Object -ComObject WScript.Shell; if($ws.AppActivate('%s')){ $ws.SendKeys('{tab 19}{enter}'); Start-Sleep -m 1000; $ws.SendKeys('%s'); Start-Sleep -m 500; $ws.SendKeys('{tab}{enter}{tab}%s{enter}{enter}{enter}') }`,
 		dialerTitle, callCode, phone,
@@ -417,8 +388,7 @@ func scrapeAccount() string {
 		return ""
 	}
 
-	// Escape single quotes in the window title for the PowerShell string.
-	title := strings.ReplaceAll(sysConf.WindowTitle, "'", "''")
+	title := strings.ReplaceAll(sysConf.WindowTitle, "'", "''") // escape for PS
 
 	var script string
 	if sysConf.ScrapeMode == "gui" {
@@ -428,7 +398,7 @@ func scrapeAccount() string {
 			`$ws = New-Object -ComObject WScript.Shell; if($ws.AppActivate('%s')){ Start-Sleep -m 500; $ws.SendKeys('%%f{DOWN 2}{RIGHT}{DOWN}{ENTER}'); Start-Sleep -m 500; $ws.SendKeys('^c') }`,
 			title)
 	} else {
-		// Web mode: use Ctrl+F to find the account field in a browser-based CRM.
+		// Web mode: use Ctrl+F to locate the account field in a browser CRM.
 		script = fmt.Sprintf(
 			`$ws = New-Object -ComObject WScript.Shell; if($ws.AppActivate('%s')){ Start-Sleep -m 500; $ws.SendKeys('^faccount #{ESC}'); Start-Sleep -m 200; for($i=0; $i -lt 19; $i++){$ws.SendKeys('+{RIGHT}')}; $ws.SendKeys('^c') }`,
 			title)
@@ -489,34 +459,28 @@ func validateConfig() error {
 func main() {
 	adUser = os.Getenv("USERNAME")
 
-	// Load config.json with full error reporting.
+	// Load config.json with clear error dialogs on failure.
+	// fatalDialog uses win.MessageBox directly — safe before walk is initialized.
 	data, err := os.ReadFile("config.json")
 	if err != nil {
-		walk.MsgBox(nil, "Startup Error",
-			"config.json not found.\n\nCopy config.json.template to config.json and fill in your settings.",
-			walk.MsgBoxIconError)
+		fatalDialog("Startup Error",
+			"config.json not found.\n\nCopy config.json.template to config.json and fill in your settings.")
 		return
 	}
 	if err := json.Unmarshal(data, &conf); err != nil {
-		walk.MsgBox(nil, "Startup Error",
-			"config.json is not valid JSON:\n\n"+err.Error(),
-			walk.MsgBoxIconError)
+		fatalDialog("Startup Error", "config.json is not valid JSON:\n\n"+err.Error())
 		return
 	}
 	if err := validateConfig(); err != nil {
-		walk.MsgBox(nil, "Startup Error",
-			"config.json is missing required fields:\n\n"+err.Error(),
-			walk.MsgBoxIconError)
+		fatalDialog("Startup Error", "config.json is missing required fields:\n\n"+err.Error())
 		return
 	}
 
 	vLocation = conf.DefaultLocation
 	vSystem = conf.DefaultSystem
 
-	// Prune old log files in the background on startup.
 	go pruneLogs()
 
-	// Build location and system name slices for the dropdowns.
 	locationNames := make([]string, len(conf.Locations))
 	for i, l := range conf.Locations {
 		locationNames[i] = l.Name
@@ -526,8 +490,8 @@ func main() {
 		systemNames[i] = s.Name
 	}
 
-	// Build dial buttons dynamically: only show buttons for field keys that
-	// are actually present in the config's fields map.
+	// Build dial buttons dynamically — only show buttons for field keys that
+	// are actually configured in the fields map.
 	phoneButtons := []struct{ Label, FieldKey string }{
 		{"Primary Cell", "primary_cell"},
 		{"Home Phone", "home_phone"},
@@ -542,7 +506,7 @@ func main() {
 	dialWidgets := make([]Widget, 0, len(phoneButtons))
 	for _, btn := range phoneButtons {
 		if _, ok := conf.Fields[btn.FieldKey]; ok {
-			fk := btn.FieldKey // capture loop variable for closure
+			fk := btn.FieldKey
 			dialWidgets = append(dialWidgets, PushButton{
 				Text:      btn.Label,
 				OnClicked: func() { processAction("DIAL", fk) },
@@ -550,17 +514,26 @@ func main() {
 		}
 	}
 
+	// Apply always-on-top shortly after the window is created.
+	// mainWindow is assigned by lxn/walk during Run() initialization; we wait
+	// a moment then invoke setAlwaysOnTop on the UI thread via Synchronize.
+	go func() {
+		time.Sleep(200 * time.Millisecond)
+		if mw := mainWindow; mw != nil {
+			mw.Synchronize(func() { setAlwaysOnTop(mw, true) })
+		}
+	}()
+
 	var topMostCheck *walk.CheckBox
 	var locationCombo, systemCombo *walk.ComboBox
 
-	mwDecl := MainWindow{
+	if err := (MainWindow{
 		AssignTo: &mainWindow,
 		Title:    "Support Toolbar v7.0",
 		MinSize:  Size{Width: 620, Height: 600},
 		Layout:   VBox{MarginsZero: false},
 		Children: []Widget{
 
-			// CARD 1: Setup
 			GroupBox{
 				Title:  "My Setup",
 				Layout: Grid{Columns: 4},
@@ -598,7 +571,6 @@ func main() {
 				},
 			},
 
-			// CARD 2: Dialing
 			GroupBox{
 				Title:  "Make a Call",
 				Layout: VBox{},
@@ -610,7 +582,6 @@ func main() {
 				},
 			},
 
-			// CARD 3: Utilities
 			GroupBox{
 				Title:  "Quick Tools",
 				Layout: Grid{Columns: 4},
@@ -622,7 +593,6 @@ func main() {
 				},
 			},
 
-			// CARD 4: Action History
 			GroupBox{
 				Title:  "Action History",
 				Layout: VBox{},
@@ -635,13 +605,7 @@ func main() {
 				},
 			},
 		},
+	}).Run(); err != nil {
+		log.Fatal("Window error: ", err)
 	}
-
-	// Use Create() + Run() instead of the combined .Run() so we can apply
-	// always-on-top immediately after the window handle is available.
-	if err := mwDecl.Create(); err != nil {
-		log.Fatal("Failed to create window: ", err)
-	}
-	setAlwaysOnTop(mainWindow, true)
-	mainWindow.Run()
 }
