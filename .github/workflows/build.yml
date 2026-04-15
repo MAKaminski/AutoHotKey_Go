@@ -26,3 +26,6 @@ jobs:
 
       - name: Build
         run: go build -v -o GenesysToolbar.exe .
+
+      - name: Test
+        run: go test -v ./...
